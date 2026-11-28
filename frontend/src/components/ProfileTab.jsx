@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from "react";
-import { API_URL, formatTimeAgo, getOnlineStatus } from "../utils/helpers";
+import { API_URL, getOnlineStatus } from "../utils/helpers";
+import Avatar from "./Avatar";
+import FeedPostCard from "./FeedPostCard";
 
 export default function ProfileTab({
   profileData,
   currentUser,
+  meObj,
+  allUsers,
   viewedUsername,
   authHeaders,
   onOpenProfile,
@@ -14,6 +18,7 @@ export default function ProfileTab({
   onOpenSettings,
   onLogout,
   onRefreshMe,
+  onRefreshFeed,
 }) {
   const [subTab, setSubTab] = useState("posts");
   const [isEditing, setIsEditing] = useState(false);
@@ -24,6 +29,7 @@ export default function ProfileTab({
   });
   const [archivedStories, setArchivedStories] = useState([]);
   const [listModal, setListModal] = useState(null); // { title: "Followers", users: [] }
+  const [selectedPostId, setSelectedPostId] = useState(null); // Open clicked post modal
 
   const isOwnProfile =
     viewedUsername?.trim().toLowerCase() === currentUser?.trim().toLowerCase() ||
@@ -37,6 +43,7 @@ export default function ProfileTab({
     });
     setIsEditing(false);
     setSubTab("posts");
+    setSelectedPostId(null);
   }, [profileData?.user?.username]);
 
   const fetchArchive = async () => {
@@ -90,6 +97,14 @@ export default function ProfileTab({
 
   if (!profileData) return null;
   const { user, can_view, posts = [], saved_posts = [], tagged_posts = [] } = profileData;
+
+  const activeGridPosts =
+    subTab === "posts" ? posts : subTab === "saved" ? saved_posts : tagged_posts;
+
+  const selectedPostObj = selectedPostId
+    ? activeGridPosts.find((p) => p._id === selectedPostId) ||
+      posts.find((p) => p._id === selectedPostId)
+    : null;
 
   return (
     <div className="ig-profile-container">
@@ -348,14 +363,123 @@ export default function ProfileTab({
             </div>
           ) : (
             <div className="ig-grid-3">
-              {(subTab === "posts" ? posts : subTab === "saved" ? saved_posts : tagged_posts).map((p) => (
-                <div key={p._id} className="ig-grid-item">
+              {activeGridPosts.map((p) => (
+                <div
+                  key={p._id}
+                  className="ig-grid-item"
+                  style={{ position: "relative" }}
+                  onClick={() => setSelectedPostId(p._id)}
+                >
                   {p.media_type === "video" ? <video src={p.media_url} muted /> : <img src={p.media_url} alt="Post" />}
+
+                  {/* Multi-photo badge */}
+                  {p.media?.length > 1 && (
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "6px",
+                        right: "6px",
+                        background: "rgba(0,0,0,0.65)",
+                        color: "#fff",
+                        fontSize: "10px",
+                        padding: "2px 6px",
+                        borderRadius: "6px",
+                      }}
+                    >
+                      1/{p.media.length}
+                    </span>
+                  )}
+
+                  {/* Likes & Comments Count Overlay */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: "6px",
+                      left: "6px",
+                      right: "6px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      background: "rgba(0,0,0,0.55)",
+                      color: "#fff",
+                      fontSize: "11px",
+                      fontWeight: "600",
+                      padding: "3px 7px",
+                      borderRadius: "6px",
+                    }}
+                  >
+                    <span>❤️ {p.likes?.length || 0}</span>
+                    <span>💬 {p.comments?.length || 0}</span>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </>
+      )}
+
+      {/* OPEN FULL POST MODAL WHEN CLICKED IN PROFILE GRID */}
+      {selectedPostObj && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.78)",
+            zIndex: 1100,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "14px",
+          }}
+          onClick={() => setSelectedPostId(null)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "480px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "var(--bg-card)",
+              borderRadius: "14px",
+              position: "relative",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "10px 14px",
+                borderBottom: "1px solid var(--border-line)",
+              }}
+            >
+              <span style={{ fontWeight: "700", fontSize: "14px" }}>Post</span>
+              <button
+                onClick={() => setSelectedPostId(null)}
+                style={{ background: "none", border: "none", color: "var(--text-main)", fontSize: "18px", cursor: "pointer" }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <FeedPostCard
+              post={selectedPostObj}
+              currentUser={currentUser}
+              meObj={meObj}
+              allUsers={allUsers}
+              authHeaders={authHeaders}
+              onOpenProfile={(uname) => {
+                setSelectedPostId(null);
+                onOpenProfile(uname);
+              }}
+              onRefreshFeed={() => {
+                onOpenProfile(user.username);
+                if (onRefreshFeed) onRefreshFeed();
+              }}
+              onRefreshMe={onRefreshMe}
+            />
+          </div>
+        </div>
       )}
 
       {/* FOLLOWERS / FOLLOWING LIST MODAL */}
@@ -407,7 +531,7 @@ export default function ProfileTab({
                     onOpenProfile(uname);
                   }}
                 >
-                  <div className="ig-avatar-32">{uname[0]}</div>
+                  <Avatar user={allUsers?.find((u) => u.username === uname)} username={uname} size={32} />
                   <span style={{ fontWeight: "600", fontSize: "14px" }}>{uname}</span>
                 </div>
               ))

@@ -755,6 +755,8 @@ export default function App() {
           <ProfileTab
             profileData={profileData}
             currentUser={currentUser}
+            meObj={meObj}
+            allUsers={allUsers}
             viewedUsername={viewedUsername}
             authHeaders={authHeaders}
             onOpenProfile={openProfile}
@@ -769,6 +771,7 @@ export default function App() {
             onOpenSettings={() => setActiveTab("settings")}
             onLogout={handleLogout}
             onRefreshMe={fetchMe}
+            onRefreshFeed={fetchFeed}
           />
         )}
 
