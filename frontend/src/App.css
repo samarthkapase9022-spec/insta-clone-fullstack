@@ -700,11 +700,42 @@ body {
   }
 
   .ig-inbox {
-    height: calc(100vh - 102px);
+    position: fixed;
+    top: 52px;
+    bottom: 50px;
+    left: 0;
+    right: 0;
+    height: auto;
+    overflow: hidden;
+    z-index: 90;
   }
 
   .ig-inbox-list {
     width: 100%;
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .ig-chat-pane {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .ig-chat-header {
+    flex-shrink: 0;
+  }
+
+  .ig-chat-scroll {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ig-chat-pill {
+    flex-shrink: 0;
   }
 
   .ig-inbox.chat-open .ig-inbox-list {
