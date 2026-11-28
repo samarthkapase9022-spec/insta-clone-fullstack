@@ -13,20 +13,26 @@ export default function CallModal({
   const [isMuted, setIsMuted] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
-  const [facingMode, setFacingMode] = useState("user"); // "user" = front, "environment" = back
+  const [facingMode, setFacingMode] = useState("user");
+  const [isFlipping, setIsFlipping] = useState(false);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
 
-  // Attach Local Stream
+  // Attach Local Stream whenever localStream or video element changes
   useEffect(() => {
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream;
+    const videoEl = localVideoRef.current;
+    if (videoEl && localStream) {
+      if (videoEl.srcObject !== localStream) {
+        videoEl.srcObject = localStream;
+      }
+      videoEl.muted = true;
+      videoEl.play().catch(() => {});
     }
-  }, [localStream, isCamOff]);
+  }, [localStream, isCamOff, activeCall]);
 
-  // Attach Remote Stream (Audio tag for audio calls, Video tag for video calls)
+  // Attach Remote Stream
   useEffect(() => {
     if (!remoteStream) return;
 
@@ -45,7 +51,6 @@ export default function CallModal({
     }
   }, [remoteStream, activeCall?.call_type]);
 
-  // Toggle Mic Mute / Unmute
   const handleToggleMute = () => {
     if (!localStream) return;
     const nextMute = !isMuted;
@@ -55,7 +60,6 @@ export default function CallModal({
     setIsMuted(nextMute);
   };
 
-  // Toggle Camera On / Off
   const handleToggleCamera = () => {
     if (!localStream) return;
     const nextCamOff = !isCamOff;
@@ -65,7 +69,6 @@ export default function CallModal({
     setIsCamOff(nextCamOff);
   };
 
-  // Toggle Speaker / Earphone (Volume + Audio Output Sink if supported)
   const handleToggleSpeaker = async () => {
     const nextSpeaker = !isSpeakerOn;
     setIsSpeakerOn(nextSpeaker);
@@ -80,7 +83,11 @@ export default function CallModal({
           if (audioOutputs.length > 1) {
             const targetDevice = nextSpeaker
               ? audioOutputs.find((d) => d.label.toLowerCase().includes("speaker")) || audioOutputs[0]
-              : audioOutputs.find((d) => d.label.toLowerCase().includes("earpiece") || d.label.toLowerCase().includes("head")) || audioOutputs[1];
+              : audioOutputs.find(
+                  (d) =>
+                    d.label.toLowerCase().includes("earpiece") ||
+                    d.label.toLowerCase().includes("head")
+                ) || audioOutputs[1];
             if (targetDevice) await mediaEl.setSinkId(targetDevice.deviceId);
           }
         } catch {}
@@ -88,17 +95,41 @@ export default function CallModal({
     }
   };
 
-  // Flip Front / Back Camera
   const handleFlipCamera = async () => {
+    if (isFlipping || !onToggleCameraFacing) return;
+    setIsFlipping(true);
     const nextFacing = facingMode === "user" ? "environment" : "user";
-    setFacingMode(nextFacing);
-    if (onToggleCameraFacing) {
-      await onToggleCameraFacing(nextFacing);
+    const switched = await onToggleCameraFacing(nextFacing);
+    if (switched) {
+      setFacingMode(nextFacing);
+      setIsCamOff(false);
     }
+    setIsFlipping(false);
   };
 
   if (!activeCall) return null;
   const isVideoCall = activeCall.call_type === "video";
+
+  const btnCircleStyle = (active) => ({
+    width: "46px",
+    height: "46px",
+    borderRadius: "50%",
+    border: "none",
+    background: active ? "#ffffff" : "rgba(255,255,255,0.18)",
+    color: active ? "#000000" : "#ffffff",
+    fontSize: "19px",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  });
+
+  const btnLabelStyle = {
+    fontSize: "10px",
+    color: "#ddd",
+    marginTop: "4px",
+    textAlign: "center",
+  };
 
   return (
     <div
@@ -111,17 +142,16 @@ export default function CallModal({
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "space-between",
-        padding: "24px 16px 32px",
+        padding: "20px 14px 26px",
         color: "#ffffff",
       }}
     >
-      {/* Hidden dedicated audio tag so audio works reliably in both Audio & Video calls */}
       {!isVideoCall && <audio ref={remoteAudioRef} autoPlay playsInline />}
 
       {/* TOP HEADER */}
       <div style={{ textAlign: "center", zIndex: 5 }}>
         <h3 style={{ fontSize: "20px", fontWeight: "700" }}>{activeCall.peer}</h3>
-        <p style={{ fontSize: "13px", color: "#1ed760", marginTop: "4px" }}>{callStatusText}</p>
+        <p style={{ fontSize: "13px", color: "#1ed760", marginTop: "3px" }}>{callStatusText}</p>
       </div>
 
       {/* CENTER VIDEO OR AUDIO AVATAR */}
@@ -131,7 +161,7 @@ export default function CallModal({
           width: "100%",
           maxWidth: "460px",
           flex: 1,
-          margin: "16px 0",
+          margin: "14px 0",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -154,6 +184,7 @@ export default function CallModal({
                 background: "#111",
               }}
             />
+
             {!remoteStream && (
               <div style={{ position: "absolute", textAlign: "center", color: "#aaa" }}>
                 <Avatar user={peerUserObj} username={activeCall.peer} size={84} style={{ margin: "0 auto 10px" }} />
@@ -161,27 +192,50 @@ export default function CallModal({
               </div>
             )}
 
-            {/* Self Picture-in-Picture Video */}
-            {!isCamOff && (
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
-                style={{
-                  position: "absolute",
-                  bottom: "14px",
-                  right: "14px",
-                  width: "105px",
-                  height: "145px",
-                  objectFit: "cover",
-                  borderRadius: "12px",
-                  border: "2px solid rgba(255,255,255,0.8)",
-                  boxShadow: "0 4px 14px rgba(0,0,0,0.6)",
-                  transform: facingMode === "user" ? "scaleX(-1)" : "none",
-                }}
-              />
-            )}
+            {/* Self Picture-in-Picture Box (Callback ref ensures instant display) */}
+            <div
+              style={{
+                position: "absolute",
+                bottom: "14px",
+                right: "14px",
+                width: "104px",
+                height: "142px",
+                borderRadius: "12px",
+                border: "2px solid rgba(255,255,255,0.85)",
+                boxShadow: "0 4px 14px rgba(0,0,0,0.65)",
+                overflow: "hidden",
+                background: "#1c1c1e",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {isCamOff ? (
+                <span style={{ fontSize: "11px", color: "#aaa", textAlign: "center", padding: "4px" }}>
+                  Camera Off
+                </span>
+              ) : (
+                <video
+                  ref={(el) => {
+                    localVideoRef.current = el;
+                    if (el && localStream && el.srcObject !== localStream) {
+                      el.srcObject = localStream;
+                      el.muted = true;
+                      el.play().catch(() => {});
+                    }
+                  }}
+                  autoPlay
+                  muted
+                  playsInline
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    transform: facingMode === "user" ? "scaleX(-1)" : "none",
+                  }}
+                />
+              )}
+            </div>
           </>
         ) : (
           <div style={{ textAlign: "center" }}>
@@ -193,115 +247,76 @@ export default function CallModal({
         )}
       </div>
 
-      {/* BOTTOM CALL CONTROLS BAR */}
+      {/* BOTTOM CALL CONTROLS BAR WITH LABELS */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           gap: "14px",
-          flexWrap: "wrap",
-          background: "rgba(35, 35, 40, 0.85)",
+          background: "rgba(32, 32, 38, 0.92)",
           backdropFilter: "blur(12px)",
           padding: "12px 18px",
-          borderRadius: "36px",
-          border: "1px solid rgba(255,255,255,0.12)",
+          borderRadius: "32px",
+          border: "1px solid rgba(255,255,255,0.14)",
         }}
       >
-        {/* 1. Mute / Unmute Mic */}
-        <button
-          onClick={handleToggleMute}
-          title={isMuted ? "Unmute Mic" : "Mute Mic"}
-          style={{
-            width: "48px",
-            height: "48px",
-            borderRadius: "50%",
-            border: "none",
-            background: isMuted ? "#ffffff" : "rgba(255,255,255,0.16)",
-            color: isMuted ? "#000000" : "#ffffff",
-            fontSize: "20px",
-            cursor: "pointer",
-          }}
-        >
-          {isMuted ? "🔇" : "🎙️"}
-        </button>
+        {/* 1. Mute / Unmute */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+          <button onClick={handleToggleMute} style={btnCircleStyle(isMuted)}>
+            {isMuted ? "🔇" : "🎙️"}
+          </button>
+          <span style={btnLabelStyle}>{isMuted ? "Unmute" : "Mute"}</span>
+        </div>
 
         {/* 2. Speaker / Earphone */}
-        <button
-          onClick={handleToggleSpeaker}
-          title={isSpeakerOn ? "Switch to Earphone" : "Switch to Speaker"}
-          style={{
-            width: "48px",
-            height: "48px",
-            borderRadius: "50%",
-            border: "none",
-            background: isSpeakerOn ? "#ffffff" : "rgba(255,255,255,0.16)",
-            color: isSpeakerOn ? "#000000" : "#ffffff",
-            fontSize: "20px",
-            cursor: "pointer",
-          }}
-        >
-          {isSpeakerOn ? "🔊" : "🎧"}
-        </button>
-
-        {/* 3. Camera On / Off (Video Call Only) */}
-        {isVideoCall && (
-          <button
-            onClick={handleToggleCamera}
-            title={isCamOff ? "Turn Camera On" : "Turn Camera Off"}
-            style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "50%",
-              border: "none",
-              background: isCamOff ? "#ffffff" : "rgba(255,255,255,0.16)",
-              color: isCamOff ? "#000000" : "#ffffff",
-              fontSize: "20px",
-              cursor: "pointer",
-            }}
-          >
-            {isCamOff ? "🚫" : "📹"}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+          <button onClick={handleToggleSpeaker} style={btnCircleStyle(isSpeakerOn)}>
+            {isSpeakerOn ? "🔊" : "🎧"}
           </button>
+          <span style={btnLabelStyle}>{isSpeakerOn ? "Speaker" : "Earphone"}</span>
+        </div>
+
+        {/* 3. Camera Off / On (Video Call Only) */}
+        {isVideoCall && (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <button onClick={handleToggleCamera} style={btnCircleStyle(isCamOff)}>
+              {isCamOff ? "🚫" : "📹"}
+            </button>
+            <span style={btnLabelStyle}>{isCamOff ? "Cam On" : "Cam Off"}</span>
+          </div>
         )}
 
         {/* 4. Flip Front / Back Camera (Video Call Only) */}
         {isVideoCall && (
-          <button
-            onClick={handleFlipCamera}
-            title="Switch Front / Back Camera"
-            style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "50%",
-              border: "none",
-              background: "rgba(255,255,255,0.16)",
-              color: "#ffffff",
-              fontSize: "20px",
-              cursor: "pointer",
-            }}
-          >
-            🔄
-          </button>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <button onClick={handleFlipCamera} style={btnCircleStyle(facingMode === "environment")}>
+              🔄
+            </button>
+            <span style={btnLabelStyle}>{facingMode === "user" ? "Back Cam" : "Front Cam"}</span>
+          </div>
         )}
 
         {/* 5. End Call */}
-        <button
-          onClick={onEndCall}
-          title="End Call"
-          style={{
-            width: "54px",
-            height: "48px",
-            borderRadius: "24px",
-            border: "none",
-            background: "#ff3040",
-            color: "#ffffff",
-            fontSize: "20px",
-            fontWeight: "700",
-            cursor: "pointer",
-          }}
-        >
-          📞
-        </button>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+          <button
+            onClick={onEndCall}
+            style={{
+              width: "52px",
+              height: "46px",
+              borderRadius: "24px",
+              border: "none",
+              background: "#ff3040",
+              color: "#ffffff",
+              fontSize: "19px",
+              fontWeight: "700",
+              cursor: "pointer",
+            }}
+          >
+            📞
+          </button>
+          <span style={btnLabelStyle}>End</span>
+        </div>
       </div>
     </div>
   );

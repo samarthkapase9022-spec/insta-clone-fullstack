@@ -475,29 +475,54 @@ export default function App() {
 
   const handleFlipCameraFacing = async (nextFacing) => {
     try {
-      const newStream = await navigator.mediaDevices
-        .getUserMedia({
-          audio: false,
-          video: { facingMode: { exact: nextFacing } },
-        })
-        .catch(() =>
-          navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: nextFacing } })
-        );
-      const newVideoTrack = newStream.getVideoTracks()[0];
-      if (!newVideoTrack || !localStreamRef.current) return;
+      if (!localStreamRef.current) return false;
 
+      // 1. Stop current video track first so mobile camera hardware is released
       const oldVideoTrack = localStreamRef.current.getVideoTracks()[0];
       if (oldVideoTrack) {
         localStreamRef.current.removeTrack(oldVideoTrack);
         oldVideoTrack.stop();
       }
+
+      // Small delay for Android/iOS camera hardware release
+      await new Promise((r) => setTimeout(r, 250));
+
+      // 2. Find exact back/front camera deviceId if available
+      let videoConstraints = { facingMode: nextFacing };
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter((d) => d.kind === "videoinput");
+        if (videoInputs.length > 1) {
+          const targetCam =
+            nextFacing === "environment"
+              ? videoInputs.find((d) => /back|rear|environment/i.test(d.label)) ||
+                videoInputs[videoInputs.length - 1]
+              : videoInputs.find((d) => /front|user/i.test(d.label)) || videoInputs[0];
+          if (targetCam?.deviceId) {
+            videoConstraints = { deviceId: { exact: targetCam.deviceId } };
+          }
+        }
+      }
+
+      const newStream = await navigator.mediaDevices
+        .getUserMedia({ audio: false, video: videoConstraints })
+        .catch(() =>
+          navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: nextFacing } })
+        );
+
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if (!newVideoTrack) return false;
+
       localStreamRef.current.addTrack(newVideoTrack);
       setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
 
       const sender = peerRef.current?.getSenders().find((s) => s.track?.kind === "video");
       if (sender) await sender.replaceTrack(newVideoTrack);
+
+      return true;
     } catch {
-      alert("Back/Front camera switch not supported on this device.");
+      alert("Could not switch camera on this device.");
+      return false;
     }
   };
 
