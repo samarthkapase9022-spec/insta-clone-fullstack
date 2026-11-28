@@ -26,15 +26,22 @@ export default function CallModal({
     }
   }, [localStream, isCamOff]);
 
-  // Attach Remote Stream (Both Video and Audio elements so sound NEVER fails)
+  // Attach Remote Stream reliably
   useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
+    if (!remoteStream) return;
+
+    if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream;
-      remoteVideoRef.current.play().catch(() => {});
+      remoteVideoRef.current.onloadedmetadata = () => {
+        remoteVideoRef.current?.play().catch(() => {});
+      };
     }
-    if (remoteAudioRef.current && remoteStream) {
+
+    if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = remoteStream;
-      remoteAudioRef.current.play().catch(() => {});
+      remoteAudioRef.current.onloadedmetadata = () => {
+        remoteAudioRef.current?.play().catch(() => {});
+      };
     }
   }, [remoteStream]);
 

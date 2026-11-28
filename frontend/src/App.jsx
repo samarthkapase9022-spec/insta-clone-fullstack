@@ -272,25 +272,44 @@ export default function App() {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" },
       ],
     });
     peerRef.current = pc;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
     pc.ontrack = (event) => {
-      if (event.streams && event.streams[0]) {
-        setRemoteStream(event.streams[0]);
+      const incomingStream =
+        event.streams && event.streams[0]
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+      setRemoteStream(incomingStream);
+    };
+
+    const pendingCandidates = [];
+    pc._flushCandidates = (cid) => {
+      while (pendingCandidates.length > 0) {
+        const cand = pendingCandidates.shift();
+        fetch(`${API_URL}/calls/${cid}/candidate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({ candidate: cand }),
+        }).catch(() => {});
       }
     };
 
     pc.onicecandidate = (event) => {
+      if (!event.candidate) return;
+      const candJson = event.candidate.toJSON();
       const cid = getCallId();
-      if (event.candidate && cid) {
+      if (cid) {
         fetch(`${API_URL}/calls/${cid}/candidate`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({ candidate: event.candidate.toJSON() }),
+          body: JSON.stringify({ candidate: candJson }),
         }).catch(() => {});
+      } else {
+        pendingCandidates.push(candJson);
       }
     };
 
@@ -330,6 +349,7 @@ export default function App() {
 
       const { call_id } = await res.json();
       createdCallId = call_id;
+      if (pc._flushCandidates) pc._flushCandidates(call_id);
 
       // Save call log bubble in DM chat
       await fetch(`${API_URL}/messages`, {
