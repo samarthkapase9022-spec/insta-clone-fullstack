@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import "./App.css";
 import { API_URL, formatTimeAgo } from "./utils/helpers";
 import { Icons } from "./components/Icons";
+import Avatar from "./components/Avatar";
 import AuthPage from "./components/AuthPage";
 import StoriesBar from "./components/StoriesBar";
 import FeedPostCard from "./components/FeedPostCard";
@@ -15,11 +16,9 @@ export default function App() {
     (localStorage.getItem("username") || "").trim().toLowerCase()
   );
 
-  // Navigation & Theme
   const [activeTab, setActiveTab] = useState("home");
   const [darkMode, setDarkMode] = useState(localStorage.getItem("theme") === "dark");
 
-  // Core Data States
   const [meObj, setMeObj] = useState(null);
   const [feedPosts, setFeedPosts] = useState([]);
   const [reels, setReels] = useState([]);
@@ -27,11 +26,9 @@ export default function App() {
   const [allUsers, setAllUsers] = useState([]);
   const [notifications, setNotifications] = useState([]);
 
-  // Search & Explore
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState({ users: [], posts: [] });
 
-  // Create Post / Story States
   const [createMode, setCreateMode] = useState("post");
   const [createFiles, setCreateFiles] = useState([]);
   const [createCaption, setCreateCaption] = useState("");
@@ -41,15 +38,12 @@ export default function App() {
   const [storyCloseFriends, setStoryCloseFriends] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
-  // Messages States
   const [selectedChatUser, setSelectedChatUser] = useState(null);
   const [messages, setMessages] = useState([]);
 
-  // Profile State
   const [viewedUsername, setViewedUsername] = useState("");
   const [profileData, setProfileData] = useState(null);
 
-  // WebRTC Audio / Video Call States
   const [incomingCall, setIncomingCall] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
   const [callStatusText, setCallStatusText] = useState("");
@@ -60,13 +54,11 @@ export default function App() {
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
-  // Theme Toggle Effect
   useEffect(() => {
     document.body.setAttribute("data-theme", darkMode ? "dark" : "light");
     localStorage.setItem("theme", darkMode ? "dark" : "light");
   }, [darkMode]);
 
-  // Data Fetchers
   const fetchMe = async () => {
     if (!token || !currentUser) return;
     const res = await fetch(`${API_URL}/users/${currentUser}`, { headers: authHeaders });
@@ -115,7 +107,6 @@ export default function App() {
     if (res.ok) setMessages(await res.json());
   };
 
-  // Initial Load & Background Polling
   useEffect(() => {
     if (!token) return;
     fetchMe();
@@ -139,7 +130,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, [token, currentUser, selectedChatUser, activeCall]);
 
-  // Search Handler
   const handleSearch = async (q) => {
     setSearchQuery(q);
     const res = await fetch(`${API_URL}/users/search?q=${encodeURIComponent(q)}`, {
@@ -148,7 +138,6 @@ export default function App() {
     if (res.ok) setSearchResults(await res.json());
   };
 
-  // Open Profile Helper
   const openProfile = async (targetUsername) => {
     if (!targetUsername) return;
     const cleanTarget = targetUsername.trim().toLowerCase();
@@ -164,7 +153,6 @@ export default function App() {
     }
   };
 
-  // Follow / Unfollow Handler
   const handleFollow = async (targetUsername) => {
     const res = await fetch(`${API_URL}/users/${targetUsername}/follow`, {
       method: "POST",
@@ -177,7 +165,6 @@ export default function App() {
     }
   };
 
-  // Accept Follow Request
   const handleAcceptRequest = async (requester) => {
     const res = await fetch(`${API_URL}/users/follow-requests/${requester}/accept`, {
       method: "POST",
@@ -189,7 +176,6 @@ export default function App() {
     }
   };
 
-  // Block / Unblock User
   const handleBlockUser = async (targetUsername) => {
     const res = await fetch(`${API_URL}/users/${targetUsername}/block`, {
       method: "POST",
@@ -203,7 +189,6 @@ export default function App() {
     }
   };
 
-  // Create Post or Story Submit
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (createFiles.length === 0) return alert("Please select a photo or video.");
@@ -255,7 +240,6 @@ export default function App() {
     setMeObj(null);
   };
 
-  // --- WEBRTC CALLING LOGIC ---
   const cleanupCall = () => {
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -308,6 +292,20 @@ export default function App() {
       }
 
       const { call_id } = await res.json();
+
+      // Save call log bubble in DM chat
+      await fetch(`${API_URL}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          receiver: targetUser.username,
+          text: callType === "audio" ? "📞 Started an audio call" : "📹 Started a video call",
+        }),
+      }).catch(() => {});
+      if (selectedChatUser?.username === targetUser.username) {
+        fetchMessages(targetUser.username);
+      }
+
       setActiveCall({ id: call_id, peer: targetUser.username, call_type: callType });
       setCallStatusText("Calling...");
       setTimeout(() => {
@@ -387,7 +385,6 @@ export default function App() {
     cleanupCall();
   };
 
-  // Render AuthPage if not logged in
   if (!token) {
     return (
       <AuthPage
@@ -445,9 +442,7 @@ export default function App() {
         </button>
 
         <button className={`ig-nav-item ${activeTab === "profile" && isOwnProfile ? "active" : ""}`} onClick={() => openProfile(currentUser)}>
-          <div className="ig-avatar-32" style={{ width: "24px", height: "24px", fontSize: "12px" }}>
-            {currentUser[0]}
-          </div>
+          <Avatar user={meObj} username={currentUser} size={24} />
           <span>Profile</span>
         </button>
 
@@ -488,6 +483,8 @@ export default function App() {
               <StoriesBar
                 stories={stories}
                 currentUser={currentUser}
+                meObj={meObj}
+                allUsers={allUsers}
                 authHeaders={authHeaders}
                 onRefreshStories={fetchStories}
                 onOpenProfile={openProfile}
@@ -523,7 +520,7 @@ export default function App() {
             <div className="ig-right-col">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "18px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }} onClick={() => openProfile(currentUser)}>
-                  <div className="ig-avatar-44">{currentUser[0]}</div>
+                  <Avatar user={meObj} username={currentUser} size={44} />
                   <div>
                     <div style={{ fontWeight: "700", fontSize: "14px" }}>{currentUser}</div>
                     <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>{meObj?.full_name}</div>
@@ -541,7 +538,7 @@ export default function App() {
                 .map((u) => (
                   <div key={u._id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }} onClick={() => openProfile(u.username)}>
-                      <div className="ig-avatar-32">{u.username[0]}</div>
+                      <Avatar user={u} size={32} />
                       <div>
                         <div style={{ fontWeight: "600", fontSize: "13px" }}>{u.username}</div>
                         <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{u.full_name}</div>
@@ -573,7 +570,7 @@ export default function App() {
                 onClick={() => openProfile(u.username)}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  <div className="ig-avatar-44">{u.username[0]}</div>
+                  <Avatar user={u} size={44} />
                   <div>
                     <div style={{ fontWeight: "600", fontSize: "14px" }}>
                       {u.username} {u.is_private && "🔒"}
@@ -583,6 +580,21 @@ export default function App() {
                 </div>
               </div>
             ))}
+
+            {searchResults.posts?.length > 0 && (
+              <div style={{ marginTop: "20px" }}>
+                <div style={{ fontWeight: "700", fontSize: "13px", color: "var(--text-muted)", marginBottom: "10px" }}>
+                  Matching Posts
+                </div>
+                <div className="ig-grid-3">
+                  {searchResults.posts.map((p) => (
+                    <div key={p._id} className="ig-grid-item" onClick={() => openProfile(p.username)}>
+                      {p.media_type === "video" ? <video src={p.media_url} muted /> : <img src={p.media_url} alt="Search post" />}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -628,7 +640,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 5. MESSAGES / DM + NOTES + TYPING + VOICE NOTES */}
+        {/* 5. MESSAGES / DM */}
         {activeTab === "messages" && (
           <MessagesTab
             currentUser={currentUser}
@@ -668,7 +680,7 @@ export default function App() {
                 style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 0", borderBottom: "1px solid var(--border-line)", cursor: "pointer" }}
                 onClick={() => openProfile(n.actor)}
               >
-                <div className="ig-avatar-32">{n.actor[0]}</div>
+                <Avatar user={allUsers.find((u) => u.username === n.actor)} username={n.actor} size={32} />
                 <div style={{ flex: 1, fontSize: "13px" }}>
                   <strong>{n.actor}</strong> {n.text}{" "}
                   <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>{formatTimeAgo(n.created_at)}</span>
@@ -788,9 +800,7 @@ export default function App() {
           <Icons.Reels active={activeTab === "reels"} />
         </button>
         <button className="ig-svg-btn" onClick={() => openProfile(currentUser)}>
-          <div className="ig-avatar-32" style={{ width: "26px", height: "26px", fontSize: "12px" }}>
-            {currentUser[0]}
-          </div>
+          <Avatar user={meObj} username={currentUser} size={26} />
         </button>
       </nav>
 

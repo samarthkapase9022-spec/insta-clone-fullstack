@@ -1,19 +1,24 @@
 import React, { useState } from "react";
 import { API_URL, formatTimeAgo } from "../utils/helpers";
 import { Icons } from "./Icons";
+import Avatar from "./Avatar";
 
 export default function StoriesBar({
   stories,
   currentUser,
+  meObj,
+  allUsers,
   authHeaders,
   onRefreshStories,
   onOpenProfile,
   onOpenCreateStory,
 }) {
   const [activeStory, setActiveStory] = useState(null);
+  const [storyReplyText, setStoryReplyText] = useState("");
 
   const handleViewStory = async (story) => {
     setActiveStory(story);
+    setStoryReplyText("");
     if (story.username !== currentUser && !story.viewers?.includes(currentUser)) {
       await fetch(`${API_URL}/stories/${story._id}/view`, {
         method: "POST",
@@ -47,6 +52,24 @@ export default function StoriesBar({
     }
   };
 
+  const handleSendStoryReply = async (e) => {
+    e.preventDefault();
+    if (!storyReplyText.trim() || !activeStory) return;
+    const res = await fetch(`${API_URL}/stories/${activeStory._id}/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ text: storyReplyText }),
+    });
+    if (res.ok) {
+      setStoryReplyText("");
+      alert("Reply sent to DM!");
+    }
+  };
+
+  const activeStoryUserObj = activeStory
+    ? allUsers?.find((u) => u.username === activeStory.username)
+    : null;
+
   return (
     <>
       <div className="ig-stories-row">
@@ -56,8 +79,21 @@ export default function StoriesBar({
             className="ig-story-ring"
             style={{ background: "var(--border-line)", position: "relative" }}
           >
-            <div className="ig-story-inner" style={{ fontSize: "24px", fontWeight: "400" }}>
-              +
+            <div className="ig-story-inner" style={{ position: "relative" }}>
+              {meObj?.profile_pic ? (
+                <img src={meObj.profile_pic} alt={currentUser} style={{ opacity: 0.85 }} />
+              ) : null}
+              <span
+                style={{
+                  position: "absolute",
+                  fontSize: "24px",
+                  fontWeight: "600",
+                  color: meObj?.profile_pic ? "#fff" : "var(--text-main)",
+                  textShadow: meObj?.profile_pic ? "0 1px 4px rgba(0,0,0,0.8)" : "none",
+                }}
+              >
+                +
+              </span>
             </div>
           </div>
           <span className="ig-story-name">Your story</span>
@@ -66,6 +102,12 @@ export default function StoriesBar({
         {/* Active 24h Stories */}
         {stories.map((st) => {
           const isViewed = st.viewers?.includes(currentUser) || st.username === currentUser;
+          const stUserObj = allUsers?.find((u) => u.username === st.username);
+          const thumbSrc =
+            st.media_type !== "video" && st.media_url
+              ? st.media_url
+              : stUserObj?.profile_pic || "";
+
           return (
             <div key={st._id} className="ig-story-item" onClick={() => handleViewStory(st)}>
               <div
@@ -78,7 +120,9 @@ export default function StoriesBar({
                     : undefined,
                 }}
               >
-                <div className="ig-story-inner">{st.username[0]}</div>
+                <div className="ig-story-inner">
+                  {thumbSrc ? <img src={thumbSrc} alt={st.username} /> : st.username[0]}
+                </div>
               </div>
               <span className="ig-story-name">{st.username}</span>
             </div>
@@ -133,7 +177,7 @@ export default function StoriesBar({
                   onOpenProfile(activeStory.username);
                 }}
               >
-                <div className="ig-avatar-32">{activeStory.username[0]}</div>
+                <Avatar user={activeStoryUserObj} username={activeStory.username} size={32} />
                 <span style={{ fontWeight: "600", fontSize: "14px" }}>{activeStory.username}</span>
                 <span style={{ fontSize: "12px", color: "#ccc" }}>
                   {formatTimeAgo(activeStory.created_at)}
@@ -180,7 +224,7 @@ export default function StoriesBar({
               )}
             </div>
 
-            {/* Bottom Caption + Like / Viewers */}
+            {/* Bottom Caption + Reply / Like / Viewers */}
             <div style={{ padding: "14px", background: "linear-gradient(to top, rgba(0,0,0,0.85), transparent)" }}>
               {activeStory.caption && (
                 <p style={{ textAlign: "center", fontSize: "14px", marginBottom: "10px" }}>{activeStory.caption}</p>
@@ -191,7 +235,31 @@ export default function StoriesBar({
                     👁️ Viewed by {activeStory.viewers?.length || 0} • ❤️ {activeStory.likes?.length || 0}
                   </span>
                 ) : (
-                  <span style={{ fontSize: "12px", color: "#aaa" }}>Tap heart to react</span>
+                  <form onSubmit={handleSendStoryReply} style={{ display: "flex", flex: 1, gap: "8px", marginRight: "10px" }}>
+                    <input
+                      placeholder={`Reply to ${activeStory.username}...`}
+                      value={storyReplyText}
+                      onChange={(e) => setStoryReplyText(e.target.value)}
+                      style={{
+                        flex: 1,
+                        padding: "8px 14px",
+                        borderRadius: "20px",
+                        border: "1px solid rgba(255,255,255,0.4)",
+                        background: "transparent",
+                        color: "#fff",
+                        outline: "none",
+                        fontSize: "13px",
+                      }}
+                    />
+                    {storyReplyText.trim() && (
+                      <button
+                        type="submit"
+                        style={{ background: "none", border: "none", color: "#0095f6", fontWeight: "700", cursor: "pointer" }}
+                      >
+                        Send
+                      </button>
+                    )}
+                  </form>
                 )}
                 <button
                   onClick={() => handleLikeStory(activeStory._id)}

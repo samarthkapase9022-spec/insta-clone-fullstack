@@ -624,9 +624,15 @@ async def send_dm(msg: MessageSend, current_user: str = Depends(get_current_user
 
 @app.post("/messages/upload-media")
 async def upload_chat_media(file: UploadFile = File(...), current_user: str = Depends(get_current_user)):
-    res_type = "video" if file.content_type.startswith("video/") else "image"
-    upload_res = cloudinary.uploader.upload(file.file, folder="insta_chat_media", resource_type=res_type)
-    return {"media_url": upload_res.get("secure_url")}
+    try:
+        upload_res = cloudinary.uploader.upload(
+            file.file,
+            folder="insta_chat_media",
+            resource_type="auto"
+        )
+        return {"media_url": upload_res.get("secure_url")}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Media upload failed: {str(e)}")
 
 @app.get("/messages/{other_user}")
 async def get_conversation(other_user: str, current_user: str = Depends(get_current_user)):

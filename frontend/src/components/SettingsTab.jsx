@@ -138,7 +138,19 @@ export default function SettingsTab({
         </div>
       )}
 
-      {/* 4. Change Password */}
+      {/* 4. Recent Login Activity */}
+      {meObj?.login_activity?.length > 0 && (
+        <div style={{ borderTop: "1px solid var(--border-line)", paddingTop: "16px" }}>
+          <h4 style={{ marginBottom: "8px", fontSize: "14px" }}>Recent Login Activity 🛡️</h4>
+          {meObj.login_activity.slice().reverse().slice(0, 4).map((act, idx) => (
+            <div key={idx} style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "6px" }}>
+              • {act.device} ({act.ip})
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 5. Change Password */}
       <form
         onSubmit={handleChangePassword}
         style={{ borderTop: "1px solid var(--border-line)", paddingTop: "16px", display: "flex", flexDirection: "column", gap: "8px" }}
@@ -165,7 +177,7 @@ export default function SettingsTab({
         </button>
       </form>
 
-      {/* 5. Permanently Delete Account */}
+      {/* 6. Permanently Delete Account */}
       <form
         onSubmit={handleDeleteAccount}
         style={{ borderTop: "1px solid var(--border-line)", paddingTop: "16px" }}
