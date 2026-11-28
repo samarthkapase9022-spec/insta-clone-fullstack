@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { API_URL, formatTimeAgo, formatChatTime, getOnlineStatus } from "../utils/helpers";
 import { Icons } from "./Icons";
+import Avatar from "./Avatar";
 
 export default function MessagesTab({
   currentUser,
@@ -30,14 +31,12 @@ export default function MessagesTab({
     ? allUsers.find((u) => u.username === selectedChatUser.username) || selectedChatUser
     : null;
 
-  // Auto-scroll to latest message
   useEffect(() => {
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [messages]);
 
-  // Check if active chat partner is typing (within last 5 seconds)
   const isPartnerTyping = (() => {
     if (!activeChatLiveUser) return false;
     if (activeChatLiveUser.typing_to !== currentUser || !activeChatLiveUser.typing_at) return false;
@@ -45,7 +44,6 @@ export default function MessagesTab({
     return diff >= 0 && diff <= 5;
   })();
 
-  // Send typing indicator ping
   const notifyTyping = (typingState) => {
     if (!activeChatLiveUser) return;
     fetch(`${API_URL}/messages/typing`, {
@@ -62,7 +60,6 @@ export default function MessagesTab({
     typingTimeoutRef.current = setTimeout(() => notifyTyping(false), 2500);
   };
 
-  // Save or Clear 24-hour Instagram Note
   const handleSaveNote = async (e) => {
     e.preventDefault();
     const res = await fetch(`${API_URL}/users/note`, {
@@ -76,7 +73,6 @@ export default function MessagesTab({
     }
   };
 
-  // Send Text DM
   const handleSendDM = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || !activeChatLiveUser) return;
@@ -102,7 +98,6 @@ export default function MessagesTab({
     }
   };
 
-  // Send Photo in DM
   const handleSendChatImage = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !activeChatLiveUser) return;
@@ -124,7 +119,6 @@ export default function MessagesTab({
     }
   };
 
-  // Record & Send Voice Note
   const handleToggleVoiceRecord = async () => {
     if (isRecording) {
       mediaRecorderRef.current?.stop();
@@ -187,7 +181,6 @@ export default function MessagesTab({
     if (activeChatLiveUser) fetchMessages(activeChatLiveUser.username);
   };
 
-  // Connected users (followers, following, or existing chat history)
   const connectedUsers = allUsers.filter(
     (u) =>
       u.username !== currentUser &&
@@ -196,17 +189,20 @@ export default function MessagesTab({
         Boolean(u.last_msg_text))
   );
 
-  // Active 24-hour Notes from connected users
-  const activeNotesUsers = connectedUsers.filter(
-    (u) => u.note?.text && (!u.note.expires_at || new Date(u.note.expires_at) > new Date())
-  );
+  // Top Strip: Users who are currently ONLINE OR have an active 24h Note
+  const trayUsers = connectedUsers.filter((u) => {
+    const hasActiveNote =
+      u.note?.text && (!u.note.expires_at || new Date(u.note.expires_at) > new Date());
+    const isOnline = getOnlineStatus(u.last_seen).isOnline;
+    return hasActiveNote || isOnline;
+  });
 
   const isMyNoteActive =
     meObj?.note?.text && (!meObj.note.expires_at || new Date(meObj.note.expires_at) > new Date());
 
   return (
     <div className={`ig-inbox ${activeChatLiveUser ? "chat-open" : ""}`}>
-      {/* LEFT PANE: NOTES + INBOX LIST */}
+      {/* LEFT PANE: NOTES + ONLINE TRAY + INBOX LIST */}
       <div className="ig-inbox-list">
         <div
           style={{
@@ -218,10 +214,10 @@ export default function MessagesTab({
             alignItems: "center",
           }}
         >
-          <span>{currentUser}</span>
+          <span style={{ fontSize: "17px" }}>{currentUser}</span>
           <button
             className="ig-link-btn"
-            style={{ fontSize: "12px" }}
+            style={{ fontSize: "13px" }}
             onClick={() => {
               setNoteInput(isMyNoteActive ? meObj.note.text : "");
               setShowNoteModal(true);
@@ -231,19 +227,20 @@ export default function MessagesTab({
           </button>
         </div>
 
-        {/* 24-HOUR INSTAGRAM NOTES STRIP */}
+        {/* REAL INSTAGRAM STYLE TOP TRAY: YOUR NOTE + ONLINE FRIENDS (WITH GREEN DOT) */}
         <div
           style={{
             display: "flex",
-            gap: "14px",
-            padding: "14px 16px 10px",
+            gap: "16px",
+            padding: "16px 16px 12px",
             overflowX: "auto",
             borderBottom: "1px solid var(--border-line)",
+            alignItems: "flex-end",
           }}
         >
           {/* Current User's Note Bubble */}
           <div
-            style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: "66px", cursor: "pointer" }}
+            style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: "68px", cursor: "pointer" }}
             onClick={() => {
               setNoteInput(isMyNoteActive ? meObj.note.text : "");
               setShowNoteModal(true);
@@ -251,12 +248,13 @@ export default function MessagesTab({
           >
             <div
               style={{
-                background: "var(--bg-input)",
+                background: "var(--bg-card)",
                 border: "1px solid var(--border-line)",
-                borderRadius: "12px",
-                padding: "4px 8px",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                borderRadius: "14px",
+                padding: "4px 9px",
                 fontSize: "11px",
-                maxWidth: "74px",
+                maxWidth: "76px",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -267,41 +265,90 @@ export default function MessagesTab({
             >
               {isMyNoteActive ? meObj.note.text : "Note..."}
             </div>
-            <div className="ig-avatar-44">{currentUser[0]}</div>
-            <span style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>Your note</span>
+            <div className="avatar-status-wrap">
+              <Avatar user={meObj} username={currentUser} size={54} />
+              <span
+                className="online-green-dot"
+                style={{ width: "13px", height: "13px", bottom: "1px", right: "1px" }}
+              />
+            </div>
+            <span style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "5px" }}>
+              Your note
+            </span>
           </div>
 
-          {/* Friends' Notes */}
-          {activeNotesUsers.map((u) => (
-            <div
-              key={u._id}
-              style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: "66px", cursor: "pointer" }}
-              onClick={() => {
-                setSelectedChatUser(u);
-                fetchMessages(u.username);
-              }}
-            >
+          {/* Online Friends & Friends' Notes */}
+          {trayUsers.map((u) => {
+            const hasNote =
+              u.note?.text && (!u.note.expires_at || new Date(u.note.expires_at) > new Date());
+            const isOnline = getOnlineStatus(u.last_seen).isOnline;
+
+            return (
               <div
-                style={{
-                  background: "var(--bg-input)",
-                  border: "1px solid var(--border-line)",
-                  borderRadius: "12px",
-                  padding: "4px 8px",
-                  fontSize: "11px",
-                  maxWidth: "74px",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  marginBottom: "-6px",
-                  zIndex: 2,
+                key={u._id}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: "68px", cursor: "pointer" }}
+                onClick={() => {
+                  setSelectedChatUser(u);
+                  fetchMessages(u.username);
                 }}
               >
-                {u.note.text}
+                {hasNote && (
+                  <div
+                    style={{
+                      background: "var(--bg-card)",
+                      border: "1px solid var(--border-line)",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                      borderRadius: "14px",
+                      padding: "4px 9px",
+                      fontSize: "11px",
+                      maxWidth: "76px",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      marginBottom: "-6px",
+                      zIndex: 2,
+                    }}
+                  >
+                    {u.note.text}
+                  </div>
+                )}
+                <div className="avatar-status-wrap">
+                  <Avatar user={u} size={54} />
+                  {isOnline && (
+                    <span
+                      className="online-green-dot"
+                      style={{ width: "13px", height: "13px", bottom: "1px", right: "1px" }}
+                    />
+                  )}
+                </div>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    color: "var(--text-main)",
+                    marginTop: "5px",
+                    maxWidth: "70px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {u.username}
+                </span>
               </div>
-              <div className="ig-avatar-44">{u.username[0]}</div>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>{u.username}</span>
-            </div>
-          ))}
+            );
+          })}
+        </div>
+
+        {/* MESSAGES SECTION HEADER */}
+        <div
+          style={{
+            padding: "12px 16px 4px",
+            fontSize: "14px",
+            fontWeight: "700",
+            color: "var(--text-main)",
+          }}
+        >
+          Messages
         </div>
 
         {/* CHAT THREADS LIST */}
@@ -312,8 +359,9 @@ export default function MessagesTab({
             </p>
           ) : (
             connectedUsers.map((u) => {
-              const isFollowing = u.followers?.includes(currentUser) || meObj?.following?.includes(u.username);
               const statusInfo = getOnlineStatus(u.last_seen);
+              const isOnline = statusInfo.isOnline;
+
               return (
                 <div
                   key={u._id}
@@ -323,29 +371,46 @@ export default function MessagesTab({
                     fetchMessages(u.username);
                   }}
                 >
+                  {/* Avatar with Real Instagram Green Dot at bottom-right */}
                   <div className="avatar-status-wrap">
-                    <div className="ig-avatar-44">{u.username[0]}</div>
-                    {isFollowing && statusInfo.isOnline && <span className="online-green-dot" />}
+                    <Avatar user={u} size={50} />
+                    {isOnline && (
+                      <span
+                        className="online-green-dot"
+                        style={{ width: "13px", height: "13px", bottom: "1px", right: "1px" }}
+                      />
+                    )}
                   </div>
+
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontWeight: "600", fontSize: "14px" }}>{u.username}</span>
+                      <span style={{ fontWeight: "600", fontSize: "14.5px" }}>{u.username}</span>
                       {u.last_msg_time && (
                         <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
                           {formatTimeAgo(u.last_msg_time)}
                         </span>
                       )}
                     </div>
+
+                    {/* Subtitle: Shows green "Active now" if online, or last message + active status */}
                     <div
                       style={{
-                        fontSize: "12px",
-                        color: statusInfo.isOnline && isFollowing ? "#1ed760" : "var(--text-muted)",
+                        fontSize: "12.5px",
+                        marginTop: "2px",
+                        color: isOnline ? "#1ed760" : "var(--text-muted)",
+                        fontWeight: isOnline ? "600" : "400",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {u.last_msg_text ? u.last_msg_text : isFollowing ? statusInfo.label : "Tap to chat"}
+                      {isOnline
+                        ? u.last_msg_text
+                          ? `Active now • ${u.last_msg_text}`
+                          : "Active now"
+                        : u.last_msg_text
+                        ? u.last_msg_text
+                        : statusInfo.label}
                     </div>
                   </div>
                 </div>
@@ -365,22 +430,25 @@ export default function MessagesTab({
                   ←
                 </button>
                 <div className="avatar-status-wrap">
-                  <div className="ig-avatar-32">{activeChatLiveUser.username[0]}</div>
-                  {getOnlineStatus(activeChatLiveUser.last_seen).isOnline && <span className="online-green-dot" />}
+                  <Avatar user={activeChatLiveUser} size={36} />
+                  {getOnlineStatus(activeChatLiveUser.last_seen).isOnline && (
+                    <span className="online-green-dot" />
+                  )}
                 </div>
                 <div>
                   <div
-                    style={{ fontWeight: "600", fontSize: "14px", cursor: "pointer" }}
+                    style={{ fontWeight: "600", fontSize: "14.5px", cursor: "pointer" }}
                     onClick={() => onOpenProfile(activeChatLiveUser.username)}
                   >
                     {activeChatLiveUser.username}
                   </div>
                   <div
                     style={{
-                      fontSize: "11px",
-                      color: isPartnerTyping || getOnlineStatus(activeChatLiveUser.last_seen).isOnline
-                        ? "#1ed760"
-                        : "var(--text-muted)",
+                      fontSize: "11.5px",
+                      color:
+                        isPartnerTyping || getOnlineStatus(activeChatLiveUser.last_seen).isOnline
+                          ? "#1ed760"
+                          : "var(--text-muted)",
                     }}
                   >
                     {isPartnerTyping ? "typing..." : getOnlineStatus(activeChatLiveUser.last_seen).label}
@@ -610,9 +678,7 @@ export default function MessagesTab({
                   type="button"
                   className="ig-btn-gray"
                   style={{ color: "#ff3040" }}
-                  onClick={() => {
-                    setNoteInput("");
-                  }}
+                  onClick={() => setNoteInput("")}
                 >
                   Clear
                 </button>
