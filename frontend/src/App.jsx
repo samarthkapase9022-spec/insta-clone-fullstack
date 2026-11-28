@@ -9,6 +9,7 @@ import FeedPostCard from "./components/FeedPostCard";
 import MessagesTab from "./components/MessagesTab";
 import ProfileTab from "./components/ProfileTab";
 import SettingsTab from "./components/SettingsTab";
+import CallModal from "./components/CallModal";
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem("token") || "");
@@ -44,13 +45,17 @@ export default function App() {
   const [viewedUsername, setViewedUsername] = useState("");
   const [profileData, setProfileData] = useState(null);
 
+  // WebRTC Audio / Video Call States & Refs
   const [incomingCall, setIncomingCall] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
   const [callStatusText, setCallStatusText] = useState("");
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
-  const localVideoRef = useRef(null);
-  const remoteVideoRef = useRef(null);
+  const addedCandidatesRef = useRef(new Set());
+  const callPollRef = useRef(null);
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -240,7 +245,12 @@ export default function App() {
     setMeObj(null);
   };
 
+  // --- WEBRTC CALLING LOGIC WITH ICE CANDIDATES ---
   const cleanupCall = () => {
+    if (callPollRef.current) {
+      clearInterval(callPollRef.current);
+      callPollRef.current = null;
+    }
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
@@ -249,28 +259,55 @@ export default function App() {
       peerRef.current.close();
       peerRef.current = null;
     }
+    addedCandidatesRef.current.clear();
+    setLocalStream(null);
+    setRemoteStream(null);
     setActiveCall(null);
     setIncomingCall(null);
     setCallStatusText("");
+  };
+
+  const setupPeerConnection = (stream, getCallId) => {
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+      ],
+    });
+    peerRef.current = pc;
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.ontrack = (event) => {
+      if (event.streams && event.streams[0]) {
+        setRemoteStream(event.streams[0]);
+      }
+    };
+
+    pc.onicecandidate = (event) => {
+      const cid = getCallId();
+      if (event.candidate && cid) {
+        fetch(`${API_URL}/calls/${cid}/candidate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({ candidate: event.candidate.toJSON() }),
+        }).catch(() => {});
+      }
+    };
+
+    return pc;
   };
 
   const startCall = async (targetUser, callType = "video") => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: callType === "video",
+        video: callType === "video" ? { facingMode: "user" } : false,
       });
       localStreamRef.current = stream;
+      setLocalStream(stream);
 
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-      });
-      peerRef.current = pc;
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      pc.ontrack = (event) => {
-        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = event.streams[0];
-      };
+      let createdCallId = null;
+      const pc = setupPeerConnection(stream, () => createdCallId);
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -292,6 +329,7 @@ export default function App() {
       }
 
       const { call_id } = await res.json();
+      createdCallId = call_id;
 
       // Save call log bubble in DM chat
       await fetch(`${API_URL}/messages`, {
@@ -308,22 +346,32 @@ export default function App() {
 
       setActiveCall({ id: call_id, peer: targetUser.username, call_type: callType });
       setCallStatusText("Calling...");
-      setTimeout(() => {
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      }, 200);
 
-      const pollAnswer = setInterval(async () => {
+      callPollRef.current = setInterval(async () => {
         const stRes = await fetch(`${API_URL}/calls/${call_id}`, { headers: authHeaders });
         if (!stRes.ok) return;
         const stData = await stRes.json();
+
         if (stData.status === "ended") {
-          clearInterval(pollAnswer);
           cleanupCall();
-        } else if (stData.answer && pc.signalingState !== "stable") {
+          return;
+        }
+        if (stData.answer && pc.signalingState !== "stable") {
           await pc.setRemoteDescription(new RTCSessionDescription(stData.answer));
           setCallStatusText("Connected");
         }
-      }, 2000);
+        if (stData.candidates && pc.remoteDescription) {
+          for (const item of stData.candidates) {
+            if (item.from !== currentUser && item.candidate) {
+              const key = JSON.stringify(item.candidate);
+              if (!addedCandidatesRef.current.has(key)) {
+                addedCandidatesRef.current.add(key);
+                await pc.addIceCandidate(new RTCIceCandidate(item.candidate)).catch(() => {});
+              }
+            }
+          }
+        }
+      }, 1500);
     } catch {
       cleanupCall();
       alert("Camera/Microphone access failed.");
@@ -333,44 +381,85 @@ export default function App() {
   const acceptIncomingCall = async () => {
     if (!incomingCall) return;
     try {
+      const callId = incomingCall._id;
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: incomingCall.call_type === "video",
+        video: incomingCall.call_type === "video" ? { facingMode: "user" } : false,
       });
       localStreamRef.current = stream;
+      setLocalStream(stream);
 
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-      });
-      peerRef.current = pc;
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      pc.ontrack = (event) => {
-        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = event.streams[0];
-      };
-
+      const pc = setupPeerConnection(stream, () => callId);
       await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
+
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      await fetch(`${API_URL}/calls/${incomingCall._id}/answer`, {
+      await fetch(`${API_URL}/calls/${callId}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ answer: { type: answer.type, sdp: answer.sdp } }),
       });
 
       setActiveCall({
-        id: incomingCall._id,
+        id: callId,
         peer: incomingCall.caller,
         call_type: incomingCall.call_type,
       });
       setIncomingCall(null);
       setCallStatusText("Connected");
-      setTimeout(() => {
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      }, 200);
+
+      callPollRef.current = setInterval(async () => {
+        const stRes = await fetch(`${API_URL}/calls/${callId}`, { headers: authHeaders });
+        if (!stRes.ok) return;
+        const stData = await stRes.json();
+
+        if (stData.status === "ended") {
+          cleanupCall();
+          return;
+        }
+        if (stData.candidates && pc.remoteDescription) {
+          for (const item of stData.candidates) {
+            if (item.from !== currentUser && item.candidate) {
+              const key = JSON.stringify(item.candidate);
+              if (!addedCandidatesRef.current.has(key)) {
+                addedCandidatesRef.current.add(key);
+                await pc.addIceCandidate(new RTCIceCandidate(item.candidate)).catch(() => {});
+              }
+            }
+          }
+        }
+      }, 1500);
     } catch {
       cleanupCall();
+    }
+  };
+
+  const handleFlipCameraFacing = async (nextFacing) => {
+    try {
+      const newStream = await navigator.mediaDevices
+        .getUserMedia({
+          audio: false,
+          video: { facingMode: { exact: nextFacing } },
+        })
+        .catch(() =>
+          navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: nextFacing } })
+        );
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if (!newVideoTrack || !localStreamRef.current) return;
+
+      const oldVideoTrack = localStreamRef.current.getVideoTracks()[0];
+      if (oldVideoTrack) {
+        localStreamRef.current.removeTrack(oldVideoTrack);
+        oldVideoTrack.stop();
+      }
+      localStreamRef.current.addTrack(newVideoTrack);
+      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+
+      const sender = peerRef.current?.getSenders().find((s) => s.track?.kind === "video");
+      if (sender) await sender.replaceTrack(newVideoTrack);
+    } catch {
+      alert("Back/Front camera switch not supported on this device.");
     }
   };
 
@@ -838,48 +927,16 @@ export default function App() {
         </div>
       )}
 
-      {/* ACTIVE CALL MODAL */}
-      {activeCall && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "#000",
-            zIndex: 1300,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "24px",
-            color: "#fff",
-          }}
-        >
-          <div style={{ textAlign: "center" }}>
-            <h3>{activeCall.peer}</h3>
-            <p style={{ fontSize: "13px", color: "#1ed760" }}>{callStatusText}</p>
-          </div>
-          <div style={{ position: "relative", width: "100%", maxWidth: "480px", flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <video ref={remoteVideoRef} autoPlay playsInline style={{ width: "100%", maxHeight: "70vh", borderRadius: "14px", background: "#111" }} />
-            <video
-              ref={localVideoRef}
-              autoPlay
-              muted
-              playsInline
-              style={{
-                position: "absolute",
-                bottom: "12px",
-                right: "12px",
-                width: "110px",
-                borderRadius: "10px",
-                border: "2px solid #fff",
-              }}
-            />
-          </div>
-          <button className="ig-btn-blue" style={{ background: "#ff3040", padding: "12px 28px", borderRadius: "30px" }} onClick={endActiveCall}>
-            End Call
-          </button>
-        </div>
-      )}
+      {/* ACTIVE CALL MODAL (WITH MUTE, SPEAKER/EARPHONE, CAMERA OFF, BACK CAMERA FLIP) */}
+      <CallModal
+        activeCall={activeCall}
+        callStatusText={callStatusText}
+        localStream={localStream}
+        remoteStream={remoteStream}
+        peerUserObj={allUsers.find((u) => u.username === activeCall?.peer)}
+        onToggleCameraFacing={handleFlipCameraFacing}
+        onEndCall={endActiveCall}
+      />
     </div>
   );
 }

@@ -717,7 +717,14 @@ async def get_call_status(call_id: str, current_user: str = Depends(get_current_
         return {"status": "ended"}
     call["_id"] = str(call["_id"])
     return call
-
+@app.post("/calls/{call_id}/candidate")
+async def add_ice_candidate(call_id: str, payload: dict = Body(...), current_user: str = Depends(get_current_user)):
+    if ObjectId.is_valid(call_id):
+        await calls_collection.update_one(
+            {"_id": ObjectId(call_id)},
+            {"$push": {"candidates": {"from": current_user, "candidate": payload.get("candidate")}}}
+        )
+    return {"ok": True}
 @app.post("/calls/{call_id}/end")
 async def end_call(call_id: str, current_user: str = Depends(get_current_user)):
     if ObjectId.is_valid(call_id):
