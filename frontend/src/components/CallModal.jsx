@@ -26,24 +26,24 @@ export default function CallModal({
     }
   }, [localStream, isCamOff]);
 
-  // Attach Remote Stream reliably
+  // Attach Remote Stream (Audio tag for audio calls, Video tag for video calls)
   useEffect(() => {
     if (!remoteStream) return;
 
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-      remoteVideoRef.current.onloadedmetadata = () => {
-        remoteVideoRef.current?.play().catch(() => {});
-      };
+    if (activeCall?.call_type === "video") {
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStream;
+        remoteVideoRef.current.muted = false;
+        remoteVideoRef.current.play().catch(() => {});
+      }
+    } else {
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.muted = false;
+        remoteAudioRef.current.play().catch(() => {});
+      }
     }
-
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = remoteStream;
-      remoteAudioRef.current.onloadedmetadata = () => {
-        remoteAudioRef.current?.play().catch(() => {});
-      };
-    }
-  }, [remoteStream]);
+  }, [remoteStream, activeCall?.call_type]);
 
   // Toggle Mic Mute / Unmute
   const handleToggleMute = () => {
@@ -116,7 +116,7 @@ export default function CallModal({
       }}
     >
       {/* Hidden dedicated audio tag so audio works reliably in both Audio & Video calls */}
-      <audio ref={remoteAudioRef} autoPlay playsInline />
+      {!isVideoCall && <audio ref={remoteAudioRef} autoPlay playsInline />}
 
       {/* TOP HEADER */}
       <div style={{ textAlign: "center", zIndex: 5 }}>

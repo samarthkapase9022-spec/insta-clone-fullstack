@@ -272,18 +272,36 @@ export default function App() {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun2.l.google.com:19302" },
+        {
+          urls: "turn:openrelay.metered.ca:80",
+          username: "openrelayproject",
+          credential: "openrelayproject",
+        },
+        {
+          urls: "turn:openrelay.metered.ca:443",
+          username: "openrelayproject",
+          credential: "openrelayproject",
+        },
+        {
+          urls: "turn:openrelay.metered.ca:443?transport=tcp",
+          username: "openrelayproject",
+          credential: "openrelayproject",
+        },
       ],
     });
     peerRef.current = pc;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
     pc.ontrack = (event) => {
-      const incomingStream =
-        event.streams && event.streams[0]
-          ? event.streams[0]
-          : new MediaStream([event.track]);
-      setRemoteStream(incomingStream);
+      if (event.streams && event.streams[0]) {
+        // Create a fresh MediaStream clone so React updates when BOTH audio & video tracks arrive
+        setRemoteStream(new MediaStream(event.streams[0].getTracks()));
+      } else if (event.track) {
+        setRemoteStream((prev) => {
+          const tracks = prev ? [...prev.getTracks(), event.track] : [event.track];
+          return new MediaStream(tracks);
+        });
+      }
     };
 
     const pendingCandidates = [];
